@@ -23,7 +23,7 @@ namespace HousingPos
         public string UILanguage = "en";
         public List<HousingItem> HousingItemList = [];
         public List<string> Tags = [];
-
+        public int selectedLanguage = 0;
         public bool MakePlaceFormatting = true;
         public string SaveLocation = "";
         

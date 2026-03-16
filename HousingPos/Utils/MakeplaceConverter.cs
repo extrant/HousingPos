@@ -144,6 +144,11 @@ public static class MakePlaceConverter
         {
             this.color = color;
         }
+
+        public bool ShouldSerializecolor()
+        {
+            return !string.IsNullOrEmpty(color);
+        }
     }
     
     private class MPFurniture(uint itemId, string name, MPTransform transform, MPProperties properties)

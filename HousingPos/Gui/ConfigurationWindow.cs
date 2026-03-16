@@ -40,7 +40,7 @@ namespace HousingPos.Gui
         {
             _localizer = new Localizer(Config.UILanguage);
             _languageList = ["en", "zh"];
-
+            _selectedLanguage = Config.selectedLanguage;
             FileDialogManager = new FileDialogManager
             {
                 AddedWindowFlags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking,
@@ -100,6 +100,7 @@ namespace HousingPos.Gui
             if (ImGui.Combo("##hideLangSetting", ref _selectedLanguage, _languageList, _languageList.Length))
             {
                 Config.UILanguage = _languageList[_selectedLanguage];
+                Config.selectedLanguage = _selectedLanguage;
                 _localizer.Language = Config.UILanguage;
                 Config.Tags.Clear();
                 Config.Save();
@@ -929,6 +930,7 @@ namespace HousingPos.Gui
             bdthCommand += $" {housingItem.Y.ToString(CultureInfo.InvariantCulture)}";
             bdthCommand += $" {housingItem.Z.ToString(CultureInfo.InvariantCulture)}";
             bdthCommand += $" {housingItem.Rotate.ToString(CultureInfo.InvariantCulture)}";
+            HousingPos.Log($"BDTH Command:{bdthCommand}");
             HousingPos.CommandManager.ProcessCommand(bdthCommand);
             if (housingItem.children.Count > 0)
                 housingItem.ReCalcChildrenPos();

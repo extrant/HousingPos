@@ -73,7 +73,10 @@ public static unsafe class TerritoryTools
     public static string GetMakePlaceRenovation()
     {
         var reno = GetRenovation();
-        return reno == "" ? "" : HousingRenovations[reno];
+        var houseName = HousingRenovations.GetValueOrDefault(reno,"");
+        if (houseName=="")
+            HousingPos.LogError($"Faild to get HouseName, {reno} is not in HousingRenovations Dict, now only support en and zh");
+        return houseName;
     }
 
     public static uint GetTerritoryId()

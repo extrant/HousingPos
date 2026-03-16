@@ -139,7 +139,7 @@ namespace HousingPos
                 RefreshFurnitureList(ref HousingItemList); //todo
                 RefreshFurnitureList(ref Config.HousingItemList);
                 
-                Config.HousingItemList = HousingItemList.ToList();
+                Config.HousingItemList = HousingItemList;
                 Config.HiddenScreenItemHistory = [];
 
                 Config.Save();
