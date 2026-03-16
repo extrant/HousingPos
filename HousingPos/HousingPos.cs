@@ -40,6 +40,7 @@ namespace HousingPos
         // public readonly Dictionary<ushort, TextureWrap> TextureDictionary = new Dictionary<ushort, TextureWrap>();
         
         public List<HousingItem> HousingItemList = [];
+        public List<HousingItem> CurrentHousingItemList = [];
         public string HouseSize = "";
         public string HouseName = "";
         
@@ -135,7 +136,7 @@ namespace HousingPos
             {
                 Log(string.Format(_localizer.Localize("Load {0} furnitures."), HousingItemList.Count));
                 
-                RefreshFurnitureList(ref HousingItemList);
+                RefreshFurnitureList(ref HousingItemList); //todo
                 RefreshFurnitureList(ref Config.HousingItemList);
                 
                 Config.HousingItemList = HousingItemList.ToList();
@@ -313,6 +314,7 @@ namespace HousingPos
                         rotate,
                         item.Name.ToString()
                     ));
+                CurrentHousingItemList = HousingItemList.ToList();
             }
             return this._loadHousingFuncHook.Original(a1, a2);
         }

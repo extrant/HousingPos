@@ -26,7 +26,13 @@ public static unsafe class TerritoryTools
         { "Oasis Style", "Goblet" },
         { "Far Eastern Style", "Shirogane" },
         { "Highland Style", "Empyreum" },
-        { "Minimalist Style", "Minimalist" }
+        { "Minimalist Style", "Minimalist" },
+        { "海雾村风格", "Mist" },
+        { "薰衣草苗圃风格", "Lavender Beds" },
+        { "高脚孤丘风格", "Goblet" },
+        { "白银乡风格", "Shirogane" },
+        { "穹顶皓天风格", "Empyreum" },
+        { "简装风格", "Minimalist" }
     };
     
     private static uint CorrectedTerritoryTypeId

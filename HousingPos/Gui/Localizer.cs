@@ -1,4 +1,5 @@
-﻿using Lumina.Data;
+﻿using FFXIVClientStructs.FFXIV.Client.System.Input;
+using Lumina.Data;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -123,6 +124,13 @@ namespace HousingPos.Gui
             zh.Add("Decorate in preview mode is dangerous!", "预览模式下装修可能会造成危险！");
             zh.Add("Please exit the house and disable preview!", "请退出房屋并关闭预览选项！");
             zh.Add("Previewing {0} furnitures.", "预览了{0}个家具。");
+            zh.Add("Use MakePlace Formatting","使用MakePlace格式");
+            zh.Add("FromToFile", "导出/入到文件");
+            zh.Add("Save Current House","保存当前房子");
+            zh.Add("Only Load Current House","仅加载当前房子初始");
+            zh.Add("Only copy ItemNames and Counts", "仅复制家具名称和数量用于统计");
+            zh.Add("Make Import from a json file or Export to it","勾选使得从文件导入或导出到文件");
+            zh.Add("Clipboard content is not a valid format.", "粘贴板内容不是有效格式");
         }
     }
 }

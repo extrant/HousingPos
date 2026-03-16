@@ -154,31 +154,41 @@ public static class MakePlaceConverter
         public MPProperties properties = properties;
     }
 
-    public static void ConvertFromMakePlace(string data, ref List<HousingItem> furniture)
+    // 修改返回值为 bool，增加静默模式
+    public static bool ConvertFromMakePlace(string data, ref List<HousingItem> furniture)
     {
         try
         {
             var json = JObject.Parse(data);
-            if (json["interiorFurniture"] == null) return;
+
+            // 如果关键字段不存在，返回 false 而不是静默退出
+            if (json["interiorFurniture"] == null)
+            {
+                return false;
+            }
 
             var scale = 0.01f;
             if (json["interiorScale"] != null)
             {
                 scale = 1 / (float)json["interiorScale"]!;
             }
-            
+
+            // 尝试转换核心列表
             var mpObjects = json["interiorFurniture"]!.ToObject<List<MPFurniture>>();
 
-            if (mpObjects is not { Count: > 0 }) return;
+            // 如果转换失败或列表为空，返回 false
+            if (mpObjects is not { Count: > 0 })
+                return false;
+
             furniture.Clear();
-            
+
             foreach (var mpObject in mpObjects)
             {
                 var furnishingRow = HousingPos.Data.GetExcelSheet<HousingFurniture>()
                     .FirstOrNull(x => x.Item.Value.RowId == mpObject.itemId);
-                
+
                 if (furnishingRow == null) continue;
-                
+
                 var rotation = new Quaternion(mpObject.transform.rotation[0], mpObject.transform.rotation[1], mpObject.transform.rotation[2], mpObject.transform.rotation[3]);
                 var euler = ToEulerAngles(rotation);
                 var color = string.IsNullOrEmpty(mpObject.properties.color) ? 0 :
@@ -194,16 +204,20 @@ public static class MakePlaceConverter
                     mpObject.transform.location[1] * scale,
                     -euler.Z,
                     furnishingRow.Value.Item.Value.Name.ToString());
-                
+
                 furniture.Add(newItem);
             }
+
+            // 🎉 解析成功，返回 true
+            return true;
         }
-        catch (Exception e)
+        catch
         {
-            HousingPos.LogError(e.ToString());
+            // 🚫 捕获所有异常，但不记录日志，直接返回 false 告知调用者失败了
+            return false;
         }
     }
-    
+
     public static string GetMakePlaceJson(List<HousingItem> furniture, string houseSize, string houseName)
     {
         var interiorFurniture = new List<MPFurniture>();
