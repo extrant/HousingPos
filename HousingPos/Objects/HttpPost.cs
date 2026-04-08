@@ -44,7 +44,7 @@ namespace HousingPos.Objects
                 LocationId = LocationId.ToString(),
                 UploadName = UploadName,
                 Items = str,
-                Tags = tags ,
+                Tags = tags,
                 Uploader = Uploader,
                 UserId = UserHash
             };

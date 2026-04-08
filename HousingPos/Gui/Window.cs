@@ -2,7 +2,8 @@
 
 namespace HousingPos.Gui
 {
-    public abstract class Window<T> where T : IDalamudPlugin
+    public abstract class Window<T>(T plugin)
+        where T : IDalamudPlugin
     {
         protected bool WindowVisible;
         protected bool WindowCanUpload;
@@ -12,6 +13,7 @@ namespace HousingPos.Gui
             get => WindowVisible;
             set => WindowVisible = value;
         }
+
         public virtual bool CanUpload
         {
             get => WindowCanUpload;
@@ -22,12 +24,9 @@ namespace HousingPos.Gui
             get => WindowCanImport;
             set => WindowCanImport = value;
         }
-        protected T Plugin { get; }
 
-        protected Window(T plugin)
-        {
-            Plugin = plugin;
-        }
+        protected T Plugin { get; } = plugin;
+
         public void Draw()
         {
             if (Visible)

@@ -15,32 +15,42 @@ using Lumina.Excel.Sheets;
 using Dalamud.Interface;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using Dalamud.Interface.ImGuiFileDialog;
 using Dalamud.Utility;
 using Dalamud.Logging;
 using Dalamud.Interface.Textures;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using HousingPos.Utils;
 
 namespace HousingPos.Gui
 {
     public class ConfigurationWindow : Window<HousingPos>
     {
-
-        public Configuration Config => Plugin.Config;
+        private Configuration Config => Plugin.Config;
         private readonly string[] _languageList;
         private int _selectedLanguage;
-        private Localizer _localizer;
-        private string CustomTag = string.Empty;
+        private readonly Localizer _localizer;
         private readonly Dictionary<uint, uint> iconToFurniture = new() { };
+        private string CustomTag = string.Empty;
+
+        private FileDialogManager FileDialogManager { get; }
 
         public ConfigurationWindow(HousingPos plugin) : base(plugin)
         {
             _localizer = new Localizer(Config.UILanguage);
-            _languageList = new string[] { "en", "zh" };
+            _languageList = ["en", "zh"];
+            _selectedLanguage = Config.selectedLanguage;
+            FileDialogManager = new FileDialogManager
+            {
+                AddedWindowFlags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking,
+            };
         }
 
         protected override void DrawUi()
         {
             ImGui.SetNextWindowSize(new Vector2(530, 450), ImGuiCond.FirstUseEver);
-            if (!ImGui.Begin($"{Plugin.Name}", ref WindowVisible, ImGuiWindowFlags.NoScrollWithMouse))
+            if (!ImGui.Begin($"{HousingPos.Name}", ref WindowVisible, ImGuiWindowFlags.NoScrollWithMouse))
             {
                 ImGui.End();
                 return;
@@ -56,10 +66,12 @@ namespace HousingPos.Gui
                 ImGui.EndChild();
             }
             ImGui.End();
+            FileDialogManager.Draw();
         }
 
         #region Helper Functions
-        public void DrawIcon(ushort icon, Vector2 size)
+
+        private void DrawIcon(ushort icon, Vector2 size)
         {
             if (icon < 65000)
             {
@@ -77,9 +89,7 @@ namespace HousingPos.Gui
             }
         }
         #endregion
-
-
-        #region Basic UI
+        
         private void DrawGeneralSettings()
         {
             ImGui.TextUnformatted(_localizer.Localize("Language:"));
@@ -90,6 +100,7 @@ namespace HousingPos.Gui
             if (ImGui.Combo("##hideLangSetting", ref _selectedLanguage, _languageList, _languageList.Length))
             {
                 Config.UILanguage = _languageList[_selectedLanguage];
+                Config.selectedLanguage = _selectedLanguage;
                 _localizer.Language = Config.UILanguage;
                 Config.Tags.Clear();
                 Config.Save();
@@ -110,7 +121,7 @@ namespace HousingPos.Gui
                     if (currentTerritory != Plugin.PreviewTerritory)
                         Config.Previewing = preview;
                     else
-                        Plugin.Log(_localizer.Localize("Exit your house to disable preview."));
+                        HousingPos.Log(_localizer.Localize("Exit your house to disable preview."));
                 }
                 Config.Save();
             }
@@ -127,6 +138,8 @@ namespace HousingPos.Gui
             if (ImGui.Checkbox(_localizer.Localize("Draw on screen"), ref Config.DrawScreen)) Config.Save();
             if (Config.ShowTooltips && ImGui.IsItemHovered())
                 ImGui.SetTooltip(_localizer.Localize("Draw items on screen."));
+            ImGui.SameLine();
+            if (ImGui.Checkbox(_localizer.Localize("Use MakePlace Formatting"), ref Config.MakePlaceFormatting)) Config.Save();
             
             if (Config.DrawScreen)
             {
@@ -194,7 +207,7 @@ namespace HousingPos.Gui
                     if (Config.HousingItemList[Config.SelectedItemIndex].children.Count > 0)
                         Config.HousingItemList[Config.SelectedItemIndex].ReCalcChildrenPos();
                 }
-                    Config.HousingItemList[Config.SelectedItemIndex].Z = Config.PlaceZ;
+                Config.HousingItemList[Config.SelectedItemIndex].Z = Config.PlaceZ;
                 Config.Save();
             }
             ImGui.SameLine();
@@ -237,31 +250,10 @@ namespace HousingPos.Gui
                     }
                     catch (Exception e)
                     {
-                        Plugin.LogError($"Error Importing from cloud: {e.Message}", e.ToString());
+                        HousingPos.LogError($"Error Importing from cloud: {e.Message}", e.ToString());
                     }
                 });
             }
-            /*
-            ImGui.SameLine();
-            if (ImGui.Button(_localizer.Localize("LeanCloud Import")))
-            {
-                Task<string> strTask = HttpPost.GetMapWithLeanCloud(Config.API_BASE_URL + Config.CLASS_NAME);
-                strTask.ContinueWith((t) =>
-                {
-                    try
-                    {
-                        Config.CloudMap = JsonConvert.DeserializeObject<List<CloudMap>>(JObject.Parse(t.Result)["results"].ToString());
-                        Config.Save();
-                        CanImport = true;
-                    }
-                    catch (Exception e)
-                    {
-                        Plugin.LogError($"Error Importing from cloud: {e.Message}");
-                    }
-                });
-            }
-            */
-
             if (ImGui.Button(_localizer.Localize("Clear")))
             {
                 Config.HousingItemList.Clear();
@@ -310,43 +302,156 @@ namespace HousingPos.Gui
                         str += $"{itemName}\t{itemList.Count(x => x == itemName)}\n";
                     }
                     Win32Clipboard.CopyTextToClipboard(str);
-                    Plugin.Log(String.Format(_localizer.Localize("Copied {0} items to your clipboard."), itemSet.Count));
+                    HousingPos.Log(String.Format(_localizer.Localize("Copied {0} items to your clipboard."), itemSet.Count));
                 }
                 catch (Exception e)
                 {
-                    Plugin.LogError($"Error while exporting all items: {e.Message}");
+                    HousingPos.LogError($"Error while exporting all items: {e.Message}");
                 }
             }
+            if (Config.ShowTooltips && ImGui.IsItemHovered())
+                ImGui.SetTooltip(_localizer.Localize("Only copy ItemNames and Counts"));
             ImGui.SameLine();
             if (ImGui.Button(_localizer.Localize("Export")))
             {
                 try
                 {
-                    string str = JsonConvert.SerializeObject(Config.HousingItemList);
-                    Win32Clipboard.CopyTextToClipboard(str);
-                    Plugin.Log(String.Format(_localizer.Localize("Exported {0} items to your clipboard."), Config.HousingItemList.Count));
+                    // 1. 根据 Config.MakePlaceFormatting 确定导出的数据格式
+                    var str = Config.MakePlaceFormatting
+                        ? MakePlaceConverter.GetMakePlaceJson(Config.HousingItemList, Plugin.HouseSize, Plugin.HouseName)
+                        : JsonConvert.SerializeObject(Config.HousingItemList);
+
+                    // 2. 根据 Config.FromToFile 决定导出的目标位置
+                    if (Config.FromToFile)
+                    {
+                        // 导出到文件
+                        FileDialogManager.SaveFileDialog("Select a Save Location", ".json", "ExportFromHousingPos", "json", (ok, res) =>
+                        {
+                            if (!ok) return;
+
+                            Config.SaveLocation = res;
+                            Config.Save();
+
+                            if (Directory.Exists(Config.SaveLocation))
+                            {
+                                throw new Exception("Save file not specified.");
+                            }
+
+                            File.WriteAllText(Config.SaveLocation, str);
+                            HousingPos.Log(string.Format(_localizer.Localize("Exported {0} items to file."), Config.HousingItemList.Count));
+                        }, Path.GetDirectoryName(Config.SaveLocation));
+                    }
+                    else
+                    {
+                        // 导出到剪贴板
+                        Win32Clipboard.CopyTextToClipboard(str);
+                        HousingPos.Log(string.Format(_localizer.Localize("Exported {0} items to your clipboard."), Config.HousingItemList.Count));
+                    }
                 }
                 catch (Exception e)
                 {
-                    Plugin.LogError($"Error while exporting items: {e.Message}");
+                    HousingPos.LogError($"Error while exporting items: {e.Message}");
                 }
             }
             ImGui.SameLine();
             if (ImGui.Button(_localizer.Localize("Import")))
             {
-                string str = ImGui.GetClipboardText();
-                try
+                if (Config.FromToFile)
                 {
-                    Config.HousingItemList = JsonConvert.DeserializeObject<List<HousingItem>>(str);
-                    Plugin.TranslateFurnitureList(ref Config.HousingItemList);
-                    Config.ResetRecord();
-                    Plugin.Log(String.Format(_localizer.Localize("Imported {0} items from your clipboard."), Config.HousingItemList.Count));
+                    // ========== 从文件导入 (带自动嗅探) ==========
+                    FileDialogManager.OpenFileDialog("Select a Layout File", ".json", (ok, res) =>
+                    {
+                        if (!ok) return;
+
+                        string filePath = res.FirstOrDefault("");
+                        if (string.IsNullOrEmpty(filePath)) return;
+
+                        Config.SaveLocation = filePath;
+                        Config.Save();
+
+                        try
+                        {
+                            var data = File.ReadAllText(Config.SaveLocation);
+
+                            // --- 关键逻辑：自动嗅探与容错 ---
+                            // 1. 先假设是 MakePlace 格式 (JSON Object)
+                            if (TryParseAsMakePlace(data, ref Config.HousingItemList))
+                            {
+                                // 成功：说明确实是 MakePlace 格式
+                                HousingPos.Log("Detected MakePlace format. Imported successfully.");
+                            }
+                            // 2. 如果上面失败，尝试解析为普通列表 (JSON Array)
+                            else if (TryParseAsRawList(data, ref Config.HousingItemList))
+                            {
+                                // 成功：说明是纯数据列表格式
+                                HousingPos.Log("Detected Raw List format. Imported successfully.");
+                            }
+                            else
+                            {
+                                // 两者都失败
+                                throw new Exception("Not a valid MakePlace file or Raw List.");
+                            }
+
+                            Config.ResetRecord();
+                            HousingPos.Log(string.Format(_localizer.Localize("Imported {0} items."), Config.HousingItemList.Count));
+                        }
+                        catch (Exception e)
+                        {
+                            HousingPos.LogError($"Import failed: {e.Message}");
+                        }
+                    }, 1, Path.GetDirectoryName(Config.SaveLocation));
                 }
-                catch (Exception e)
+                else
                 {
-                    Plugin.LogError($"Error while importing items: {e.Message}");
-                    LoadChocoboSave(str);
+                    // ========== 从剪贴板导入 (逻辑同上) ==========
+                    string str = ImGui.GetClipboardText();
+                    if (string.IsNullOrWhiteSpace(str))
+                    {
+                        HousingPos.LogError("Clipboard is empty.");
+                        return;
+                    }
+
+                    try
+                    {
+                        // --- 关键逻辑：自动嗅探与容错 ---
+                        if (TryParseAsMakePlace(str, ref Config.HousingItemList))
+                        {
+                            HousingPos.Log("Detected MakePlace format from clipboard.");
+                        }
+                        else if (TryParseAsRawList(str, ref Config.HousingItemList))
+                        {
+                            HousingPos.Log("Detected Raw List format from clipboard.");
+                        }
+                        else
+                        {
+                            throw new Exception(_localizer.Localize("Clipboard content is not a valid format."));
+                        }
+
+                        Config.ResetRecord();
+                        HousingPos.Log(string.Format(_localizer.Localize("Imported {0} items from your clipboard."), Config.HousingItemList.Count));
+                    }
+                    catch (Exception e)
+                    {
+                        HousingPos.LogError($"Error while importing items: {e.Message}");
+                    }
                 }
+            }
+            ImGui.SameLine();
+            if (ImGui.Checkbox(_localizer.Localize("FromToFile"), ref Config.FromToFile)) Config.Save();
+            if (Config.ShowTooltips && ImGui.IsItemHovered())
+                ImGui.SetTooltip(_localizer.Localize("Make Import from a json file or Export to it"));
+            if (ImGui.Button(_localizer.Localize("Save Current House")))
+            {
+                //Config.HousingItemList = Plugin.HousingItemList;
+                Plugin.HousingItemList = Config.HousingItemList.ToList();
+                HousingPos.Log($"Save current house success,save items count:{Plugin.HousingItemList.Count}");
+                Config.Save();//todo
+            }
+            if (ImGui.Button(_localizer.Localize("Only Load Current House")))
+            {
+                Config.HousingItemList = Plugin.CurrentHousingItemList.ToList();
+                HousingPos.Log($"Only load current house success,load items count:{Config.HousingItemList.Count}");
+                Config.Save();
             }
             ImGui.SameLine(ImGui.GetColumnWidth() - 80);
             if (ImGui.Button(_localizer.Localize(Config.Grouping ? "Grouping" : "Group"))) 
@@ -378,258 +483,16 @@ namespace HousingPos.Gui
                 Config.Save();
             }
         }
-        private void BDTHSet(int i, HousingItem housingItem)
+        // --- 辅助方法：尝试解析为 MakePlace 格式 ---
+        private bool TryParseAsMakePlace(string json, ref List<HousingItem> itemList)
         {
-            Config.SelectedItemIndex = i;
-            Config.PlaceX = housingItem.X;
-            Config.PlaceY = housingItem.Y;
-            Config.PlaceZ = housingItem.Z;
-            Config.PlaceRotate = housingItem.Rotate;
-            string bdthCommand = "/bdth";
-            bdthCommand += $" {housingItem.X.ToString(CultureInfo.InvariantCulture)}";
-            bdthCommand += $" {housingItem.Y.ToString(CultureInfo.InvariantCulture)}";
-            bdthCommand += $" {housingItem.Z.ToString(CultureInfo.InvariantCulture)}";
-            bdthCommand += $" {housingItem.Rotate.ToString(CultureInfo.InvariantCulture)}";
-            HousingPos.CommandManager.ProcessCommand(bdthCommand);
-            if (housingItem.children.Count > 0)
-                housingItem.ReCalcChildrenPos();
-            Config.Save();
+            if (!MakePlaceConverter.ConvertFromMakePlace(json, ref itemList)){
+                itemList.Clear();
+                return false;
+
+            }
+            return true;
         }
-        private void DrawRow(int i, HousingItem housingItem, int childIndex = -1)
-        {
-            ImGui.Text($"{housingItem.X:N3}"); ImGui.NextColumn();
-            ImGui.Text($"{housingItem.Y:N3}"); ImGui.NextColumn();
-            ImGui.Text($"{housingItem.Z:N3}"); ImGui.NextColumn();
-            ImGui.Text($"{housingItem.Rotate:N3}"); ImGui.NextColumn();
-            var colorName = HousingPos.Data.GetExcelSheet<Stain>().GetRow(housingItem.Stain).Name;
-            ImGui.Text($"{colorName}"); ImGui.NextColumn();
-            string uniqueID = childIndex == -1 ? i.ToString() : i.ToString() + "_" + childIndex.ToString();
-            if (Config.BDTH)
-            {
-                if (ImGui.Button(_localizer.Localize("Set") + "##" + uniqueID))
-                {
-                    BDTHSet(i, housingItem);
-                }
-                ImGui.NextColumn();
-            }
-            if (Config.Grouping)
-            {
-                var index = Config.GroupingList.IndexOf(i);
-                var buttonText = housingItem.children.Count == 0 ? (index == -1 ? "Add" : "Del") : "Disband";
-                if (childIndex == -1 && ImGui.Button(_localizer.Localize(buttonText) + "##Group_" + uniqueID))
-                {
-                    if (buttonText == "Add")
-                        Config.GroupingList.Add(i);
-                    else if (buttonText == "Del")
-                        Config.GroupingList.RemoveAt(index);
-                    else if (buttonText == "Disband")
-                    {
-                        for (int j = 0; j < housingItem.children.Count; j++)
-                        {
-                            Config.HousingItemList.Add(housingItem.children[j]);
-                        }
-                        housingItem.children.Clear();
-                        Config.Save();
-                    }
-                }
-                ImGui.NextColumn();
-            }
-
-            if (Config.SingleExport)
-            {
-                if (ImGui.Button(_localizer.Localize("Export") + "##Single_" + uniqueID))
-                {
-                    List<HousingItem> tempList = new List<HousingItem>();
-                    tempList.Add(housingItem);
-                    string str = JsonConvert.SerializeObject(tempList);
-                    Win32Clipboard.CopyTextToClipboard(str);
-                    Plugin.Log(String.Format(_localizer.Localize("Exported {0} items to your clipboard."), tempList.Count));
-                }
-                if(housingItem.children.Count > 0)
-                {
-                    ImGui.SameLine();
-                    if (ImGui.Button(_localizer.Localize("Cloud Upload") + "##Single_" + uniqueID))
-                    {
-                        List<HousingItem> tempList = new List<HousingItem>();
-                        tempList.Add(housingItem);
-                        Config.UploadItems = tempList;
-                        CanUpload = true;
-                        Config.UploadName = "";
-                        Config.Save();
-                    }
-                }
-                ImGui.NextColumn();
-            }
-        }
-        private void DrawItemList()
-        {
-            // name, x, t, z, r, color, set
-            int columns = 6;
-            if (Config.BDTH) columns += 1;
-            if (Config.SingleExport) columns += 1;
-            if (Config.Grouping) columns += 1;
-            ImGui.Columns(columns, "ItemList", true);
-            ImGui.Separator();
-            ImGui.Text(_localizer.Localize("Name")); ImGui.NextColumn();
-            ImGui.Text(_localizer.Localize("X")); ImGui.NextColumn();
-            ImGui.Text(_localizer.Localize("Y")); ImGui.NextColumn();
-            ImGui.Text(_localizer.Localize("Z")); ImGui.NextColumn();
-            ImGui.Text(_localizer.Localize("Rotate")); ImGui.NextColumn();
-            ImGui.Text(_localizer.Localize("Color")); ImGui.NextColumn();
-            if (Config.BDTH)
-            {
-                ImGui.Text(_localizer.Localize("BDTH Set")); ImGui.NextColumn();
-            }
-            if (Config.Grouping)
-            {
-                ImGui.Text(_localizer.Localize("Grouping")); ImGui.NextColumn();
-            }
-            if (Config.SingleExport)
-            {
-                ImGui.Text(_localizer.Localize("Single Export")); ImGui.NextColumn();
-            }
-            ImGui.Separator();
-            for (int i = 0; i < Config.HousingItemList.Count(); i++)
-            {
-                var housingItem = Config.HousingItemList[i];
-                var displayName = housingItem.Name;
-                if (i == Config.SelectedItemIndex)
-                    displayName = '\ue06f' + displayName;
-                if (housingItem.children.Count == 0)
-                {
-                    Nullable<Item> item = HousingPos.Data.GetExcelSheet<Item>().GetRow(housingItem.ItemKey);
-                    if (item != null)
-                    {
-                        DrawIcon(item.Value.Icon, new Vector2(20, 20));
-                        ImGui.SameLine();
-                    }
-                    if (Config.Grouping && Config.GroupingList.IndexOf(i) != -1)
-                    {
-                        if (Config.GroupingList.IndexOf(i) == 0)
-                            ImGui.TextColored(new Vector4(1.0f, 0.0f, 1.0f, 1.0f), displayName);
-                        else
-                            ImGui.TextColored(new Vector4(1.0f, 1.0f, 0.0f, 1.0f), displayName);
-                    }
-                    else
-                    {
-                        ImGui.Text(displayName);
-                    }
-                    ImGui.NextColumn();
-                    DrawRow(i, housingItem);
-                }
-                else
-                {
-                    Nullable<Item> item = HousingPos.Data.GetExcelSheet<Item>().GetRow(housingItem.ItemKey);
-                    if (item != null)
-                    {
-                        DrawIcon(item.Value.Icon, new Vector2(20, 20));
-                        ImGui.SameLine();
-                    }
-                    bool open1 = ImGui.TreeNode(displayName);
-                    ImGui.NextColumn();
-                    DrawRow(i, housingItem);
-                    if (open1)
-                    {
-                        for (int j = 0; j < housingItem.children.Count; j++)
-                        {
-                            var childItem = housingItem.children[j];
-                            displayName = childItem.Name;
-                            item = HousingPos.Data.GetExcelSheet<Item>().GetRow(childItem.ItemKey);
-                            if (item != null)
-                            {
-                                DrawIcon(item.Value.Icon, new Vector2(20, 20));
-                                ImGui.SameLine();
-                            }
-                            ImGui.Text(displayName);
-                            ImGui.NextColumn();
-                            DrawRow(i, childItem, j);
-                        }
-                        ImGui.TreePop();
-                    }
-                }
-
-                ImGui.Separator();
-            }
-
-        }
-
-        #endregion
-
-
-        #region Draw Screen
-        protected override void DrawScreen()
-        {
-            if (Config.DrawScreen)
-            {
-                DrawItemOnScreen();
-            }
-        }
-
-        private void DrawItemOnScreen()
-        {
-            for (int i = 0; i < Config.HousingItemList.Count(); i++)
-            {
-                var playerPos = HousingPos.ClientState.LocalPlayer.Position;
-                var housingItem = Config.HousingItemList[i];
-                var itemPos = new Vector3(housingItem.X, housingItem.Y, housingItem.Z);
-                if (Config.HiddenScreenItemHistory.IndexOf(i) >= 0) continue;
-                if (Config.DrawDistance > 0 && (playerPos - itemPos).Length() > Config.DrawDistance)
-                    continue;
-                var displayName = housingItem.Name;
-                if (HousingPos.GameGui.WorldToScreen(itemPos, out var screenCoords))
-                {
-                    ImGui.PushID("HousingItemWindow" + i);
-                    ImGui.SetNextWindowPos(new Vector2(screenCoords.X, screenCoords.Y));
-                    ImGui.SetNextWindowBgAlpha(0.8f);
-                    if (ImGui.Begin("HousingItem" + i,
-                        ImGuiWindowFlags.NoDecoration |
-                        ImGuiWindowFlags.AlwaysAutoResize |
-                        ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove |
-                        ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav))
-                    {
-                        if (Config.Grouping && Config.GroupingList.IndexOf(i) != -1)
-                        {
-                            if (Config.GroupingList.IndexOf(i) == 0)
-                                ImGui.TextColored(new Vector4(1.0f, 0.0f, 1.0f, 1.0f), displayName);
-                            else
-                                ImGui.TextColored(new Vector4(1.0f, 1.0f, 0.0f, 1.0f), displayName);
-                        }
-                        else
-                        {
-                            ImGui.Text(displayName);
-                        }
-                        ImGui.SameLine();
-                        if (Config.BDTH)
-                        {
-                            if (ImGui.Button(_localizer.Localize("Set") + "##ScreenItem" + i.ToString()))
-                            {
-                                BDTHSet(i, housingItem);
-                                Config.HiddenScreenItemHistory.Add(i);
-                                Config.Save();
-                            }
-                        }
-                        ImGui.SameLine();
-                        if (Config.Grouping)
-                        {
-                            var index = Config.GroupingList.IndexOf(i);
-                            if (ImGui.Button(_localizer.Localize(index == -1 ? "Add" : "Del") + "##Group_" + i.ToString()))
-                            {
-                                if (index == -1)
-                                    Config.GroupingList.Add(i);
-                                else
-                                    Config.GroupingList.RemoveAt(index);
-                            }
-                            ImGui.NextColumn();
-                        }
-                        ImGui.End();
-                    }
-
-                    ImGui.PopID();
-                }
-            }
-        }
-        #endregion
-
 
         #region Chocobo Shit
         private bool LoadChocoboSave(string str)
@@ -660,9 +523,9 @@ namespace HousingPos.Gui
                     {
                         oldSave = true;
                         var furnitureId = iconToFurniture.ContainsKey(iconIdOrCategoryId) ? (int)iconToFurniture[iconIdOrCategoryId] : -1;
-                        if(furnitureId == -1)
+                        if (furnitureId == -1)
                         {
-                            Plugin.Log($"Cannot find iconIdOrCategoryId:{iconIdOrCategoryId}");
+                            HousingPos.Log($"Cannot find iconIdOrCategoryId:{iconIdOrCategoryId}");
                             failed += chocoboItem.count;
                             continue;
                         }
@@ -684,19 +547,18 @@ namespace HousingPos.Gui
                     }
                     Config.ResetRecord();
                 }
-                Plugin.Log(String.Format(_localizer.Localize("Imported {0} chocobo items from your clipboard, {1} failed."), successed, failed));
+                HousingPos.Log(String.Format(_localizer.Localize("Imported {0} chocobo items from your clipboard, {1} failed."), successed, failed));
                 return true;
             }
             catch (Exception e)
             {
-                Plugin.LogError($"Error while importing chocobo save: {e.Message}", e.ToString());
+                HousingPos.LogError($"Error while importing chocobo save: {e.Message}", e.ToString());
             }
             return false;
         }
 
         #endregion
-        
-        
+
         #region Cloud Upload & Import
 
         private void DrawImportRow(int i, CloudMap cloudMap)
@@ -706,7 +568,8 @@ namespace HousingPos.Gui
             try
             {
                 territoryName = HousingPos.Data.GetExcelSheet<TerritoryType>().GetRow((uint)cloudMap.LocationId).PlaceName.Value.Name.ToString();
-            } catch (ArgumentOutOfRangeException)
+            }
+            catch (ArgumentOutOfRangeException)
             {
                 territoryName = _localizer.Localize("Unknown");
             }
@@ -716,7 +579,7 @@ namespace HousingPos.Gui
             if (ImGui.Button(_localizer.Localize("Import") + "##" + uniqueId))
             {
                 Config.LocationId = cloudMap.LocationId;
-                HousingPos.PluginLog.Info("CloudMap Hash: {0}", cloudMap.Hash);
+                HousingPos.Log("CloudMap Hash: {0}", cloudMap.Hash);
                 if (cloudMap.Hash != "")
                 {
                     Task<string> cloudItems = HttpPost.GetItems(Config.DefaultCloudUri, cloudMap.Hash);
@@ -726,13 +589,13 @@ namespace HousingPos.Gui
                         try
                         {
                             Config.HousingItemList = JsonConvert.DeserializeObject<List<HousingItem>>(str);
-                            Plugin.TranslateFurnitureList(ref Config.HousingItemList);
+                            HousingPos.TranslateFurnitureList(ref Config.HousingItemList);
                             Config.ResetRecord();
-                            Plugin.Log(String.Format(_localizer.Localize("Imported {0} items from Cloud."), Config.HousingItemList.Count));
+                            HousingPos.Log(String.Format(_localizer.Localize("Imported {0} items from Cloud."), Config.HousingItemList.Count));
                         }
                         catch (Exception e)
                         {
-                            Plugin.LogError($"Error while importing items: {e.Message}", e.ToString());
+                            HousingPos.LogError($"Error while importing items: {e.Message}", e.ToString());
                             LoadChocoboSave(str);
                         }
                     });
@@ -797,7 +660,7 @@ namespace HousingPos.Gui
         {
             uint buf_size = 255;
             ImGui.SetNextWindowSize(new Vector2(400, 300), ImGuiCond.FirstUseEver);
-            if (ImGui.Begin($"{Plugin.Name} - Upload", ref WindowCanUpload, ImGuiWindowFlags.NoScrollWithMouse))
+            if (ImGui.Begin($"{HousingPos.Name} - Upload", ref WindowCanUpload, ImGuiWindowFlags.NoScrollWithMouse))
             {
 
                 if (ImGui.BeginChild("##SettingUpload"))
@@ -908,12 +771,12 @@ namespace HousingPos.Gui
                         Config.Save();
                         if (Config.UploadName.Trim() == "")
                         {
-                            Plugin.LogError($"Error while Postdata: Empty name cannot be uploaded.");
+                            HousingPos.LogError($"Error while Postdata: Empty name cannot be uploaded.");
                             CanUpload = false;
                         }
                         else if (Config.UploadItems.Count() == 0)
                         {
-                            Plugin.LogError($"Error while Postdata: No items will be uploaded.");
+                            HousingPos.LogError($"Error while Postdata: No items will be uploaded.");
                             CanUpload = false;
                         }
                         else
@@ -933,18 +796,18 @@ namespace HousingPos.Gui
 
                             Task<string> posttask = HttpPost.Post(Config.DefaultCloudUri, Config.LocationId, Config.UploadName, str, tags, Config.Uploader, cid, Config.Md5Salt);
                             CanUpload = false;
-                            Plugin.Log(String.Format(_localizer.Localize("Uploading {0} items to Cloud."), Config.UploadItems.Count));
+                            HousingPos.Log(String.Format(_localizer.Localize("Uploading {0} items to Cloud."), Config.UploadItems.Count));
                             posttask.ContinueWith((t) => {
                                 try
                                 {
                                     string res = posttask.Result;
-                                    Plugin.Log(res);
+                                    HousingPos.Log(res);
                                 }
                                 catch (AggregateException e)
                                 {
                                     foreach (var errInner in e.InnerExceptions)
                                     {
-                                        Plugin.LogError($"Error while Postdata: {errInner.Message}", e.ToString()); //this will call ToString() on the inner execption and get you message, stacktrace and you could perhaps drill down further into the inner exception of it if necessary 
+                                        HousingPos.LogError($"Error while Postdata: {errInner.Message}", e.ToString()); //this will call ToString() on the inner execption and get you message, stacktrace and you could perhaps drill down further into the inner exception of it if necessary 
                                     }
                                     CanUpload = true;
                                 }
@@ -1016,7 +879,7 @@ namespace HousingPos.Gui
         protected override void DrawImportUi()
         {
             ImGui.SetNextWindowSize(new Vector2(520, 430), ImGuiCond.FirstUseEver);
-            if (ImGui.Begin($"{Plugin.Name} - Import", ref WindowCanImport, ImGuiWindowFlags.NoScrollWithMouse))
+            if (ImGui.Begin($"{HousingPos.Name} - Import", ref WindowCanImport, ImGuiWindowFlags.NoScrollWithMouse))
             {
                 if (CanImport && ImGui.BeginChild("##ImportCloud"))
                 {
@@ -1029,11 +892,265 @@ namespace HousingPos.Gui
                 }
                 ImGui.End();
             }
-            
+
 
         }
 
         #endregion
 
+
+        // --- 辅助方法：尝试解析为原始列表格式 ---
+        private bool TryParseAsRawList(string json, ref List<HousingItem> itemList)
+        {
+            try
+            {
+                var newList = JsonConvert.DeserializeObject<List<HousingItem>>(json);
+                if (newList != null && newList.Count > 0)
+                {
+                    itemList = newList;
+                    return true;
+                }
+                return false;
+            }
+            catch
+            {
+                itemList.Clear();
+                return false;
+            }
+        }
+        private void BDTHSet(int i, HousingItem housingItem)
+        {
+            Config.SelectedItemIndex = i;
+            Config.PlaceX = housingItem.X;
+            Config.PlaceY = housingItem.Y;
+            Config.PlaceZ = housingItem.Z;
+            Config.PlaceRotate = housingItem.Rotate;
+            string bdthCommand = "/bdth";
+            bdthCommand += $" {housingItem.X.ToString(CultureInfo.InvariantCulture)}";
+            bdthCommand += $" {housingItem.Y.ToString(CultureInfo.InvariantCulture)}";
+            bdthCommand += $" {housingItem.Z.ToString(CultureInfo.InvariantCulture)}";
+            bdthCommand += $" {housingItem.Rotate.ToString(CultureInfo.InvariantCulture)}";
+            HousingPos.Log($"BDTH Command:{bdthCommand}");
+            HousingPos.CommandManager.ProcessCommand(bdthCommand);
+            if (housingItem.children.Count > 0)
+                housingItem.ReCalcChildrenPos();
+            Config.Save();
+        }
+        private void DrawRow(int i, HousingItem housingItem, int childIndex = -1)
+        {
+            ImGui.Text($"{housingItem.X:N3}"); ImGui.NextColumn();
+            ImGui.Text($"{housingItem.Y:N3}"); ImGui.NextColumn();
+            ImGui.Text($"{housingItem.Z:N3}"); ImGui.NextColumn();
+            ImGui.Text($"{housingItem.Rotate:N3}"); ImGui.NextColumn();
+            var colorName = HousingPos.Data.GetExcelSheet<Stain>().GetRow(housingItem.Stain).Name;
+            ImGui.Text($"{colorName}"); ImGui.NextColumn();
+            string uniqueID = childIndex == -1 ? i.ToString() : i.ToString() + "_" + childIndex.ToString();
+            if (Config.BDTH)
+            {
+                if (ImGui.Button(_localizer.Localize("Set") + "##" + uniqueID))
+                {
+                    BDTHSet(i, housingItem);
+                }
+                ImGui.NextColumn();
+            }
+            if (Config.Grouping)
+            {
+                var index = Config.GroupingList.IndexOf(i);
+                var buttonText = housingItem.children.Count == 0 ? (index == -1 ? "Add" : "Del") : "Disband";
+                if (childIndex == -1 && ImGui.Button(_localizer.Localize(buttonText) + "##Group_" + uniqueID))
+                {
+                    if (buttonText == "Add")
+                        Config.GroupingList.Add(i);
+                    else if (buttonText == "Del")
+                        Config.GroupingList.RemoveAt(index);
+                    else if (buttonText == "Disband")
+                    {
+                        for (int j = 0; j < housingItem.children.Count; j++)
+                        {
+                            Config.HousingItemList.Add(housingItem.children[j]);
+                        }
+                        housingItem.children.Clear();
+                        Config.Save();
+                    }
+                }
+                ImGui.NextColumn();
+            }
+            
+            if (Config.SingleExport)
+            {
+                if (ImGui.Button(_localizer.Localize("Export") + "##Single_" + uniqueID))
+                {
+                    var tempList = new List<HousingItem> { housingItem };
+                    string str = JsonConvert.SerializeObject(tempList);
+                    Win32Clipboard.CopyTextToClipboard(str);
+                    HousingPos.Log(string.Format(_localizer.Localize("Exported {0} items to your clipboard."), tempList.Count));
+                }
+                ImGui.NextColumn();
+            }
+        }
+        private void DrawItemList()
+        {
+            // name, x, t, z, r, color, set
+            int columns = 6;
+            if (Config.BDTH) columns += 1;
+            if (Config.SingleExport) columns += 1;
+            if (Config.Grouping) columns += 1;
+            ImGui.Columns(columns, "ItemList", true);
+            ImGui.Separator();
+            ImGui.Text(_localizer.Localize("Name")); ImGui.NextColumn();
+            ImGui.Text(_localizer.Localize("X")); ImGui.NextColumn();
+            ImGui.Text(_localizer.Localize("Y")); ImGui.NextColumn();
+            ImGui.Text(_localizer.Localize("Z")); ImGui.NextColumn();
+            ImGui.Text(_localizer.Localize("Rotate")); ImGui.NextColumn();
+            ImGui.Text(_localizer.Localize("Color")); ImGui.NextColumn();
+            if (Config.BDTH)
+            {
+                ImGui.Text(_localizer.Localize("BDTH Set")); ImGui.NextColumn();
+            }
+            if (Config.Grouping)
+            {
+                ImGui.Text(_localizer.Localize("Grouping")); ImGui.NextColumn();
+            }
+            if (Config.SingleExport)
+            {
+                ImGui.Text(_localizer.Localize("Single Export")); ImGui.NextColumn();
+            }
+            ImGui.Separator();
+            for (int i = 0; i < Config.HousingItemList.Count(); i++)
+            {
+                var housingItem = Config.HousingItemList[i];
+                var displayName = housingItem.Name;
+                if (i == Config.SelectedItemIndex)
+                    displayName = '\ue06f' + displayName;
+                if (housingItem.children.Count == 0)
+                {
+                    Nullable<Item> item = HousingPos.Data.GetExcelSheet<Item>().GetRow(housingItem.ItemKey);
+                    if (item != null)
+                    {
+                        DrawIcon(item.Value.Icon, new Vector2(20, 20));
+                        ImGui.SameLine();
+                    }
+                    if (Config.Grouping && Config.GroupingList.IndexOf(i) != -1)
+                    {
+                        if (Config.GroupingList.IndexOf(i) == 0)
+                            ImGui.TextColored(new Vector4(1.0f, 0.0f, 1.0f, 1.0f), displayName);
+                        else
+                            ImGui.TextColored(new Vector4(1.0f, 1.0f, 0.0f, 1.0f), displayName);
+                    }
+                    else
+                    {
+                        ImGui.Text(displayName);
+                    }
+                    ImGui.NextColumn();
+                    DrawRow(i, housingItem);
+                }
+                else
+                {
+                    Nullable<Item> item = HousingPos.Data.GetExcelSheet<Item>().GetRow(housingItem.ItemKey);
+                    if (item != null)
+                    {
+                        DrawIcon(item.Value.Icon, new Vector2(20, 20));
+                        ImGui.SameLine();
+                    }
+                    bool open1 = ImGui.TreeNode(displayName);
+                    ImGui.NextColumn();
+                    DrawRow(i, housingItem);
+                    if (open1)
+                    {
+                        for (int j = 0; j < housingItem.children.Count; j++)
+                        {
+                            var childItem = housingItem.children[j];
+                            displayName = childItem.Name;
+                            item = HousingPos.Data.GetExcelSheet<Item>().GetRow(childItem.ItemKey);
+                            if (item != null)
+                            {
+                                DrawIcon(item.Value.Icon, new Vector2(20, 20));
+                                ImGui.SameLine();
+                            }
+                            ImGui.Text(displayName);
+                            ImGui.NextColumn();
+                            DrawRow(i, childItem, j);
+                        }
+                        ImGui.TreePop();
+                    }
+                }
+
+                ImGui.Separator();
+            }
+        }
+        
+        protected override void DrawScreen()
+        {
+            if (Config.DrawScreen)
+            {
+                DrawItemOnScreen();
+            }
+        }
+        
+        private void DrawItemOnScreen()
+        {
+            for (int i = 0; i < Config.HousingItemList.Count; i++)
+            {
+                if (HousingPos.ObjectTable.LocalPlayer == null) continue;
+                
+                var playerPos = HousingPos.ObjectTable.LocalPlayer.Position;
+                var housingItem = Config.HousingItemList[i];
+                var itemPos = new Vector3(housingItem.X, housingItem.Y, housingItem.Z);
+                if (Config.HiddenScreenItemHistory.IndexOf(i) >= 0) continue;
+                if (Config.DrawDistance > 0 && (playerPos - itemPos).Length() > Config.DrawDistance)
+                    continue;
+                var displayName = housingItem.Name;
+                if (HousingPos.GameGui.WorldToScreen(itemPos, out var screenCoords))
+                {
+                    ImGui.PushID("HousingItemWindow" + i);
+                    ImGui.SetNextWindowPos(new Vector2(screenCoords.X, screenCoords.Y));
+                    ImGui.SetNextWindowBgAlpha(0.8f);
+                    if (ImGui.Begin("HousingItem" + i,
+                            ImGuiWindowFlags.NoDecoration |
+                            ImGuiWindowFlags.AlwaysAutoResize |
+                            ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoMove |
+                            ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav))
+                    {
+                        if (Config.Grouping && Config.GroupingList.IndexOf(i) != -1)
+                        {
+                            if (Config.GroupingList.IndexOf(i) == 0)
+                                ImGui.TextColored(new Vector4(1.0f, 0.0f, 1.0f, 1.0f), displayName);
+                            else
+                                ImGui.TextColored(new Vector4(1.0f, 1.0f, 0.0f, 1.0f), displayName);
+                        }
+                        else
+                        {
+                            ImGui.Text(displayName);
+                        }
+                        ImGui.SameLine();
+                        if (Config.BDTH)
+                        {
+                            if (ImGui.Button(_localizer.Localize("Set") + "##ScreenItem" + i.ToString()))
+                            {
+                                BDTHSet(i, housingItem);
+                                Config.HiddenScreenItemHistory.Add(i);
+                                Config.Save();
+                            }
+                        }
+                        ImGui.SameLine();
+                        if (Config.Grouping)
+                        {
+                            var index = Config.GroupingList.IndexOf(i);
+                            if (ImGui.Button(_localizer.Localize(index == -1 ? "Add" : "Del") + "##Group_" + i.ToString()))
+                            {
+                                if (index == -1)
+                                    Config.GroupingList.Add(i);
+                                else
+                                    Config.GroupingList.RemoveAt(index);
+                            }
+                            ImGui.NextColumn();
+                        }
+                        ImGui.End();
+                    }
+
+                    ImGui.PopID();
+                }
+            }
+        }
     }
 }
